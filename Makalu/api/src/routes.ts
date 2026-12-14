@@ -10,6 +10,7 @@ import { randomBytes, createHmac, timingSafeEqual } from 'node:crypto';
 import { verifyMessage, isAddress, getAddress } from 'ethers';
 import { query, slowQuery } from './db.js';
 import { findDegensIcon, isOfficialToken, officialTokenIcon } from './token-icons.js';
+import { decodeVerifiedLog, decodeVerifiedMethod, getVerifiedContract } from './verified-contracts.js';
 import { logger } from './lib/logger.js';
 import { audit } from './lib/audit.js';
 import { loadCachedShared } from './lib/shared-cache.js';
@@ -761,9 +762,16 @@ const METHOD_SIGS: Record<string, string> = {
   '0x60806040': 'Deploy', '0x60a06040': 'Deploy', '0x60c06040': 'Deploy',
 };
 
-/** Decode method name from input_data's first 4 bytes */
-export function decodeMethodName(inputData?: string | null): string | undefined {
+function configuredChainId(): number {
+  return Number(process.env.LITHO_CHAIN_ID || '700777');
+}
+
+/** Decode method name from input_data's first 4 bytes. Calls to a verified
+ * contract use that contract's own ABI before the generic selector table. */
+export function decodeMethodName(inputData?: string | null, to?: string | null): string | undefined {
   if (!inputData || inputData === '0x' || inputData.length < 10) return undefined;
+  const verified = decodeVerifiedMethod(to, inputData, configuredChainId());
+  if (verified) return verified;
   const selector = inputData.slice(0, 10).toLowerCase();
   return METHOD_SIGS[selector] ?? selector;
 }
@@ -1318,7 +1326,7 @@ async function buildRpcFallbackTx(evmHash: string) {
     gasWanted: gasWanted !== '0' ? gasWanted : null,
     success: rpcReceipt ? rpcReceipt.status !== '0x0' : true,
     method: 'MsgTx',
-    methodName: decodeMethodName(inputData),
+    methodName: decodeMethodName(inputData, rpcTo),
     txType: classifyTxType(inputData, toForType, contractAddress),
     timestamp,
     contractAddress,
@@ -1401,7 +1409,7 @@ function mapTx(r: TxRow, evmHash?: string | null, evmExtra?: { input_data?: stri
     gasWanted: r.gas_wanted ?? null,
     success: r.success,
     method: cleanMethod(r.tx_type),
-    methodName: decodeMethodName(evmExtra?.input_data),
+    methodName: decodeMethodName(evmExtra?.input_data, evmExtra?.to_address),
     txType: classifyTxType(evmExtra?.input_data, toAddr, evmExtra?.contract_address),
     memo: r.memo ?? undefined,
     timestamp: r.timestamp instanceof Date ? r.timestamp.toISOString() : String(r.timestamp),
@@ -1585,7 +1593,7 @@ function mapEvmTx(evm: EvmTxRow, cosmosTx?: TxRow) {
     gasWanted: evm.gas_limit != null ? String(evm.gas_limit) : cosmosTx?.gas_wanted ?? null,
     success: evm.status,
     method: cleanMethod(cosmosTx?.tx_type) ?? 'MsgTx',
-    methodName: decodeMethodName(evm.input_data),
+    methodName: decodeMethodName(evm.input_data, evmTo),
     txType: classifyTxType(evm.input_data, evmTo || cosmosTo, evm.contract_address),
     memo: cosmosTx?.memo ?? undefined,
     timestamp: evm.timestamp instanceof Date ? evm.timestamp.toISOString() : String(evm.timestamp),
@@ -2049,14 +2057,19 @@ export function explorerRouter(): Router {
         [key: string]: unknown;
       };
 
-      // Decode log topics where possible
-      const logs = (r2.logs ?? []).map((log, idx) => ({
-        index: parseInt(log.logIndex, 16) || idx,
-        blockHeight: parseHexInteger(typeof r2.blockNumber === 'string' ? r2.blockNumber : null),
-        address: log.address,
-        topics: log.topics,
-        data: log.data,
-      }));
+      // Decode logs emitted by contracts whose source has been verified.
+      const chainId = configuredChainId();
+      const logs = (r2.logs ?? []).map((log, idx) => {
+        const decoded = decodeVerifiedLog(log.address, log.topics, log.data, chainId);
+        return {
+          index: parseInt(log.logIndex, 16) || idx,
+          blockHeight: parseHexInteger(typeof r2.blockNumber === 'string' ? r2.blockNumber : null),
+          address: log.address,
+          topics: log.topics,
+          data: log.data,
+          ...(decoded ? { decoded, contractName: getVerifiedContract(log.address, chainId)?.name } : {}),
+        };
+      });
 
       res.json({ logs, raw: receipt });
     } catch (err) {
@@ -2113,6 +2126,11 @@ export function explorerRouter(): Router {
           result.tokenSymbol = tokenInfo[0].symbol;
           result.tokenDecimals = tokenInfo[0].decimals ?? getDefaultTokenDecimals(tokenInfo[0].contract_type);
           result.totalSupply = tokenInfo[0].total_supply;
+          const verifiedSource = getVerifiedContract(forms.evmAddress, configuredChainId());
+          if (verifiedSource) {
+            result.contractName = verifiedSource.name;
+            result.sourceVerified = true;
+          }
         }
         res.json(result);
         return;
@@ -2138,7 +2156,9 @@ export function explorerRouter(): Router {
         }
         const balanceState = await resolveNativeBalance(forms.evmAddress ?? c.address, null);
         warnAddressBalanceFallback(forms.queryLower, balanceState, forms.evmAddress ?? c.address);
+        const verifiedSource = getVerifiedContract(forms.evmAddress ?? c.address, configuredChainId());
         res.json({
+          ...(verifiedSource ? { contractName: verifiedSource.name, sourceVerified: true } : {}),
           address: forms.queryLower.startsWith('0x') ? (forms.evmAddress ?? c.address) : (forms.cosmosAddress ?? c.address),
           evmAddress: forms.evmAddress ?? c.address,
           cosmosAddress: forms.cosmosAddress,
@@ -2846,6 +2866,7 @@ export function explorerRouter(): Router {
         res.status(404).json({ message: 'Token contract not found' });
         return;
       }
+      const verifiedSource = getVerifiedContract(c.address, configuredChainId());
       const assetType = getAssetType(c.contract_type, c.symbol);
       const isFungible = isFungibleContractType(c.contract_type, c.symbol);
       const tokenTransferIndex = isFungible
@@ -2890,7 +2911,8 @@ export function explorerRouter(): Router {
         contractAddress: c.address,
         standard: getAssetStandard(assetType),
         description: null,
-        verified: c.verified ?? false,
+        verified: c.verified === true || verifiedSource != null,
+        ...(verifiedSource ? { contractName: verifiedSource.name, verifiedSource } : {}),
         deployerVerified: c.deployer_verified_at != null,
         verifiedBadge: (c.verified === true && c.deployer_verified_at != null) || isOfficialToken(c.address, Number(process.env.LITHO_CHAIN_ID)),
       });

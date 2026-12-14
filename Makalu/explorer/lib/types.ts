@@ -76,12 +76,28 @@ export interface ApiTx {
   cosmosToAddr?: string;
 }
 
+export interface DecodedLogArg {
+  name: string;
+  type: string;
+  indexed: boolean;
+  value: unknown;
+}
+
+export interface DecodedLog {
+  name: string;
+  signature: string;
+  args: DecodedLogArg[];
+}
+
 export interface EvmLog {
   blockHeight?: number | null;
   index: number;
   address: string;
   topics: string[];
   data: string;
+  /** Present only for logs emitted by a contract whose source has been verified. */
+  decoded?: DecodedLog;
+  contractName?: string;
 }
 
 export interface EvmLogsResponse {
@@ -175,6 +191,29 @@ export interface ApiAddress {
   tokenSymbol?: string;
   tokenDecimals?: number;
   totalSupply?: string;
+  contractName?: string;
+  sourceVerified?: boolean;
+}
+
+/** A Solidity contract the Lithoscan operators rebuilt from source and matched on chain. */
+export interface VerifiedSource {
+  name: string;
+  contractName: string;
+  sourcePath: string;
+  repository: string;
+  commit: string;
+  sourceUrl: string;
+  license: string;
+  compiler: string;
+  evmVersion: string;
+  optimizer: { enabled: boolean; runs: number };
+  viaIR: boolean;
+  constructorArgs: string;
+  deployTx: string;
+  deployBlock: number;
+  match: string;
+  checkedAt: string;
+  abi: unknown[];
 }
 
 export interface ApiTokenDetail {
@@ -201,6 +240,8 @@ export interface ApiTokenDetail {
   standard?: string;
   description?: string;
   verified?: boolean;
+  contractName?: string;
+  verifiedSource?: VerifiedSource;
 }
 
 export interface ApiTokenTransfer {

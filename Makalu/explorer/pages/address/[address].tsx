@@ -12,7 +12,7 @@ import { EXPLORER_TITLE } from '@/lib/constants';
 import { formatNumber, formatSupply, truncateHash, timeAgo, formatTimestamp, formatLitho, formatValue, preferLitho, truncateAddressSmart, altAddressFormat } from '@/lib/format';
 import { getPreferredTxHash, isValidTransactionHash } from '@/lib/tx';
 
-import type { ApiAddress, ApiTx, ApiTokenDetail, ApiTokenHolderList, ApiPrice, ApiAddressTxList, PageInfo, ApiAddressToken, ApiAddressTokenTransferList, ApiTokenTransferList } from '@/lib/types';
+import type { VerifiedSource, ApiAddress, ApiTx, ApiTokenDetail, ApiTokenHolderList, ApiPrice, ApiAddressTxList, PageInfo, ApiAddressToken, ApiAddressTokenTransferList, ApiTokenTransferList } from '@/lib/types';
 
 /* ── Tabs ─────────────────────────────────────────────────────────────── */
 
@@ -736,7 +736,76 @@ function HoldersTab({ addr, tokenDetail }: { addr: string; tokenDetail?: ApiToke
 
 /* ── Contract tab (token contract) ─────────────────────────────────── */
 
+function VerifiedSourceRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-4 px-5 py-4 min-w-0">
+      <div className="sm:w-44 shrink-0 text-sm text-white/45">{label}</div>
+      <div className="flex-1 min-w-0 text-sm text-white break-all break-words">{children}</div>
+    </div>
+  );
+}
+
+function VerifiedSourceTab({ addr, source }: { addr: string; source: VerifiedSource }) {
+  const sourceUrl = source.sourceUrl.startsWith('https://') ? source.sourceUrl : null;
+  return (
+    <div className="p-6 space-y-6">
+      <div className="flex items-start gap-3">
+        <VerificationMark label="Contract source verified" />
+        <p className="text-sm text-[var(--color-text-secondary)]">
+          Contract source verified. Lithoscan rebuilt this contract from its public source and matched it to the chain on {source.checkedAt}. {source.match}
+        </p>
+      </div>
+
+      <div className="rounded-2xl border border-white/10 bg-white/[0.03] overflow-hidden">
+        <div className="px-5 py-3 border-b border-white/10 text-sm font-medium text-white/60">Contract Source</div>
+        <div className="divide-y divide-white/5">
+          <VerifiedSourceRow label="Contract Address">
+            <span className="font-mono">{preferLitho(addr)}</span>
+            <span className="inline-block ml-2 align-middle"><CopyBtn text={preferLitho(addr)} /></span>
+          </VerifiedSourceRow>
+          <VerifiedSourceRow label="Contract Name"><span className="font-mono">{source.contractName}</span></VerifiedSourceRow>
+          <VerifiedSourceRow label="Source">
+            {sourceUrl ? (
+              <a href={sourceUrl} target="_blank" rel="noopener noreferrer" className="font-mono text-emerald-300 hover:text-emerald-200 transition">{source.sourcePath}</a>
+            ) : <span className="font-mono">{source.sourcePath}</span>}
+          </VerifiedSourceRow>
+          <VerifiedSourceRow label="Commit"><span className="font-mono">{source.commit}</span></VerifiedSourceRow>
+          <VerifiedSourceRow label="License">{source.license}</VerifiedSourceRow>
+          <VerifiedSourceRow label="Compiler"><span className="font-mono">solc {source.compiler}</span></VerifiedSourceRow>
+          <VerifiedSourceRow label="EVM Version"><span className="font-mono">{source.evmVersion}</span></VerifiedSourceRow>
+          <VerifiedSourceRow label="Optimization">
+            {source.optimizer.enabled ? `Enabled, ${source.optimizer.runs} runs` : 'Disabled'}{source.viaIR ? ', via IR' : ''}
+          </VerifiedSourceRow>
+          {isValidTransactionHash(source.deployTx) && (
+            <VerifiedSourceRow label="Creation Tx">
+              <Link href={`/txs/${source.deployTx}`} className="font-mono text-emerald-300 hover:text-emerald-200 transition">{source.deployTx}</Link>
+              <span className="ml-2 text-white/40">(block {formatNumber(source.deployBlock)})</span>
+            </VerifiedSourceRow>
+          )}
+        </div>
+      </div>
+
+      <div className="rounded-2xl border border-white/10 bg-white/[0.03] overflow-hidden">
+        <div className="px-5 py-3 border-b border-white/10 text-sm font-medium text-white/60">Constructor Arguments</div>
+        <div className="p-5">
+          <pre className="rounded-xl bg-black/30 border border-white/5 p-4 font-mono text-xs text-white/60 overflow-auto max-h-40 whitespace-pre-wrap break-all">{source.constructorArgs}</pre>
+        </div>
+      </div>
+
+      <div className="rounded-2xl border border-white/10 bg-white/[0.03] overflow-hidden">
+        <div className="px-5 py-3 border-b border-white/10 text-sm font-medium text-white/60">Contract ABI</div>
+        <div className="p-5">
+          <pre className="rounded-xl bg-black/30 border border-white/5 p-4 font-mono text-xs text-white/60 overflow-auto max-h-80 whitespace-pre-wrap">
+            {JSON.stringify(source.abi, null, 2)}
+          </pre>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ContractTab({ addr, tokenDetail }: { addr: string; tokenDetail: ApiTokenDetail | null }) {
+  if (tokenDetail?.verifiedSource) return <VerifiedSourceTab addr={addr} source={tokenDetail.verifiedSource} />;
   const verified = tokenDetail?.verified ?? false;
   const isNft = isNftTokenDetail(tokenDetail);
   const rawCreationTx = typeof tokenDetail?.creationTx === 'string' ? tokenDetail.creationTx.trim() : '';
@@ -1057,12 +1126,18 @@ function TokenContractLayout({
 }) {
   const tokenName = tokenDetail?.name ?? account.tokenName ?? 'Unknown Token';
   const tokenSymbol = tokenDetail?.symbol ?? account.tokenSymbol ?? '???';
-  const isToken = account.isToken || !!tokenDetail;
+  const verifiedSource = tokenDetail?.verifiedSource ?? null;
+  const contractName = verifiedSource?.name ?? account.contractName ?? null;
+  // A hand-verified contract that is not a token has no supply, holders or LEP-100 interface.
+  const isVerifiedNonToken = !!verifiedSource && !account.isToken;
+  const isToken = account.isToken || (!!tokenDetail && !isVerifiedNonToken);
   const isNft = isNftTokenDetail(tokenDetail);
   const decimals = tokenDetail?.decimals ?? account.tokenDecimals ?? 18;
   const totalSupply = tokenDetail?.totalSupply ?? account.totalSupply;
-  const visibleTokenTabs = isNft ? TOKEN_TABS.filter((tab) => tab.key !== 'interact') : TOKEN_TABS;
-  const resolvedTab = visibleTokenTabs.some((t) => t.key === activeTab) ? activeTab : 'transfers';
+  const visibleTokenTabs = isVerifiedNonToken
+    ? TOKEN_TABS.filter((tab) => tab.key === 'contract')
+    : isNft ? TOKEN_TABS.filter((tab) => tab.key !== 'interact') : TOKEN_TABS;
+  const resolvedTab = visibleTokenTabs.some((t) => t.key === activeTab) ? activeTab : visibleTokenTabs[0].key;
 
   return (
     <div className="text-white space-y-6">
@@ -1090,7 +1165,13 @@ function TokenContractLayout({
               </div>
             </div>
           )}
-          {!isToken && (
+          {!isToken && contractName && (
+            <h1 className="flex items-center gap-2 text-2xl font-semibold">
+              {contractName}
+              {(verifiedSource || account.sourceVerified) && <VerificationMark label="Contract source verified" />}
+            </h1>
+          )}
+          {!isToken && !contractName && (
             <h1 className="text-2xl font-semibold break-all">
               <span className="font-mono">{preferLitho(account.address)}</span>
             </h1>
@@ -1109,13 +1190,14 @@ function TokenContractLayout({
           </div>
         </div>
 
-        {isToken && (
+        {(isToken || contractName) && (
           <div className="font-mono text-sm text-white/40 break-all">{preferLitho(account.address)}</div>
         )}
         <DnnsName address={account.evmAddress ?? (account.address.startsWith('0x') ? account.address : null)} />
       </div>
 
       {/* ── Token overview cards ─────────────────────────────────────── */}
+      {!isVerifiedNonToken && (
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-3xl border border-white/10 bg-white/5 p-5">
           <div className="text-sm text-white/45 mb-1">Total Supply</div>
@@ -1141,6 +1223,7 @@ function TokenContractLayout({
           <div className="text-xl font-semibold">{decimals}</div>
         </div>
       </div>
+      )}
 
       <div className="rounded-3xl border border-white/10 bg-white/5 px-6 py-2">
         <div className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-4 py-4 border-b border-white/5 min-w-0">

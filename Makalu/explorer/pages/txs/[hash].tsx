@@ -620,7 +620,29 @@ export default function TransactionDetailPage() {
                                 {truncateHash(log.address, 10)}
                               </Link>
                               <CopyBtn text={log.address} />
+                              {log.contractName && (
+                                <span className="text-xs text-white/50 truncate">{log.contractName}</span>
+                              )}
                             </div>
+
+                            {/* Decoded event (verified contracts only) */}
+                            {log.decoded && (
+                              <div className="px-4 py-3 border-b border-white/5 space-y-2">
+                                <div className="text-sm font-medium text-white" title={log.decoded.signature}>
+                                  {log.decoded.name}
+                                </div>
+                                {log.decoded.args.map((arg, aidx) => (
+                                  <div key={aidx} className="flex flex-col sm:flex-row gap-1 sm:gap-3 text-xs">
+                                    <span className="text-white/40 shrink-0 sm:w-40">
+                                      {arg.name || `arg${aidx}`} <span className="text-white/25">{arg.type}{arg.indexed ? ' indexed' : ''}</span>
+                                    </span>
+                                    <span className="font-mono text-white/70 break-all">
+                                      {typeof arg.value === 'string' ? arg.value : JSON.stringify(arg.value)}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
 
                             {/* Topics */}
                             <div className="px-4 py-3 space-y-2">
