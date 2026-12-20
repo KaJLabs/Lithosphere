@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { Interface, type Fragment } from 'ethers';
+import { Interface, keccak256, toUtf8Bytes, type Fragment } from 'ethers';
 import {
   decodeVerifiedLog,
   decodeVerifiedMethod,
@@ -11,7 +11,11 @@ import { decodeMethodName } from '../routes.js';
 const LAX_HOUSE = '0x7020eA5b44650D82BAE1742a76d9495C2f5741D6';
 const LITHO_HOUSE = '0x12cC0Bda9e8a28cead41E759E89CEfE5aaB99365';
 const PROMO = '0xBE02Ee6866847e433577bD9995774E117572CC87';
+// LAX is a Lithic contract: verified, but called through the LithoVM gateway, so
+// the Solidity decoders must never apply to it.
 const OTHER = '0x29147bEbb1C49C3a54aA464137611FE708886df3';
+const UNREGISTERED = '0x' + '12'.repeat(20);
+const DGN = '0x4fd298618fbb1f58ce80c5caf2a0cd38f242be46';
 
 // Constructor arguments measured from the deployment transactions on 2026-12-14
 // (deployment input minus the rebuilt initcode).
@@ -41,14 +45,15 @@ describe('verified contract registry', () => {
     expect(getVerifiedContract(LITHO_HOUSE.toLowerCase(), 9005)?.name).toBe('Degens Casino: LITHO House');
     expect(getVerifiedContract(PROMO, 9005)?.contractName).toBe('DegensPromo');
     expect(getVerifiedContract(LAX_HOUSE, 700777)).toBeNull();
-    expect(getVerifiedContract(OTHER, 9005)).toBeNull();
+    expect(getVerifiedContract(UNREGISTERED, 9005)).toBeNull();
     expect(getVerifiedContract('litho1wqsw5k6yv5xc9whpws48dk2ftsh4wswkfp35pp', 9005)).toBeNull();
     expect(getVerifiedContract(null, 9005)).toBeNull();
   });
 
   it('stores exactly the constructor arguments measured on chain', () => {
     for (const [address, args] of Object.entries(MEASURED_ARGS)) {
-      expect(getVerifiedContract(address, 9005)?.constructorArgs).toBe(args);
+      const entry = getVerifiedContract(address, 9005);
+      expect(entry?.language === 'Solidity' ? entry.constructorArgs : null).toBe(args);
     }
   });
 
@@ -63,6 +68,46 @@ describe('verified contract registry', () => {
       i.forEachError((e) => { if (!seen.has(e.selector)) { seen.add(e.selector); errors++; } });
     }
     expect({ functions, events, errors }).toEqual({ functions: 64, events: 23, errors: 60 });
+  });
+});
+
+describe('verified Lithic contracts', () => {
+  it('registers LAX and DGN on mainnet only', () => {
+    expect(getVerifiedContract(OTHER, 9005)).toMatchObject({ language: 'Lithic', contractName: 'LithosphereAlgorithmic' });
+    expect(getVerifiedContract(DGN.toUpperCase().replace('0X', '0x'), 9005)).toMatchObject({ language: 'Lithic', contractName: 'Degens' });
+    expect(getVerifiedContract(OTHER, 700777)).toBeNull();
+    expect(getVerifiedContract(DGN, 900523)).toBeNull();
+  });
+
+  it('embeds the exact source bytes that lithc rebuilt to the deployed code hash', () => {
+    // Deployed code hashes recorded by the LithoVM gateway (LAX block 14,961,748; DGN block 16,878,521).
+    const expected: Record<string, string> = {
+      [OTHER]: '0xbf8236de51fb4c9595e95882ac2951d526e7ad20c53a59ca349288169e71c42c',
+      [DGN]: '0xbdbd81c978009fe3004a967cb74d3dc2e792a92d0b2812b0f3dbea80d476fb7c',
+    };
+    for (const [address, codeHash] of Object.entries(expected)) {
+      const entry = getVerifiedContract(address, 9005);
+      if (entry?.language !== 'Lithic') throw new Error('expected a Lithic entry');
+      expect(entry.codeHash).toBe(codeHash);
+      expect(keccak256(toUtf8Bytes(entry.sourceCode))).toBe(entry.sourceHash);
+      expect(entry.sourceCode).not.toContain('\r');
+      expect(entry.compiler).toBe('lithc 0.2.0');
+      expect(entry.compilerSource.commit).toMatch(/^[0-9a-f]{40}$/);
+      expect(entry.derivedFrom.changes.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('keeps DGN fixed-supply and LAX mintable by its admin, as deployed', () => {
+    const fns = (address: string) => (getVerifiedContract(address, 9005)!.abi as { type: string; name: string }[])
+      .filter((i) => i.type === 'function').map((i) => i.name);
+    expect(fns(OTHER)).toContain('mint');
+    expect(fns(DGN)).not.toContain('mint');
+    expect(fns(DGN)).toContain('max_supply');
+  });
+
+  it('never decodes Lithic calls or logs with the Solidity decoders', () => {
+    expect(decodeVerifiedMethod(DGN, '0xa9059cbb0000', 9005)).toBeUndefined();
+    expect(decodeVerifiedLog(DGN, HOUSE_LOG.topics, HOUSE_LOG.data, 9005)).toBeNull();
   });
 });
 

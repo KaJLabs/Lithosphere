@@ -45,6 +45,7 @@ const NAV_ITEMS: NavItem[] = [
 
 const MORE_ITEMS: NavItem[] = [
   { label: 'Quantt Research', href: '/quantt' },
+  { label: 'PQ Security Verifier', href: '/pq-verify' },
   { label: 'Docs', href: 'https://docs.litho.ai', external: true },
   { label: 'Makalu Testnet', href: 'https://makalu.litho.ai', external: true },
   { label: 'Kamet Testnet', href: 'https://kamet.litho.ai', external: true },

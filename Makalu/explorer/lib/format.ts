@@ -61,6 +61,22 @@ export function formatSupply(raw: string | null | undefined, decimals = 18): str
   }
 }
 
+/** Token base units for display, truncated (never rounded up) to `maxFraction` digits. */
+export function formatTokenAmount(raw: string | null | undefined, decimals = 18, maxFraction = 6): string {
+  if (!raw) return '0';
+  try {
+    const n = BigInt(raw);
+    if (n < BigInt(0) || decimals < 0) return formatNumber(raw);
+    const divisor = BigInt(10) ** BigInt(decimals);
+    const whole = n / divisor;
+    const fraction = (n % divisor).toString().padStart(decimals, '0').slice(0, maxFraction).replace(/0+$/, '');
+    if (whole === BigInt(0) && !fraction && n > BigInt(0)) return `<0.${'0'.repeat(Math.max(0, maxFraction - 1))}1`;
+    return `${whole.toLocaleString('en-US')}${fraction ? '.' + fraction : ''}`;
+  } catch {
+    return formatNumber(raw);
+  }
+}
+
 /** Format native base units without rounding tiny gas prices to zero. */
 function formatNativeUnit(amount: string | null | undefined, decimals: number, unit: string): string {
   if (!amount || amount === '0') return `0 ${unit}`;

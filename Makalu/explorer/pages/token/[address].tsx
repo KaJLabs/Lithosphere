@@ -1,6 +1,8 @@
 import { useWeb3ModalProvider } from '@web3modal/ethers/react';
 import Head from 'next/head';
+import PqBadge from '@/components/PqBadge';
 import VerificationMark from '@/components/VerificationMark';
+import VerifiedSourcePanel from '@/components/VerifiedSourcePanel';
 import TokenIcon from '@/components/TokenIcon';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
@@ -514,6 +516,7 @@ function HoldersTab({ address, decimals, symbol, totalSupply: _totalSupply }: { 
 /* ── Contract Tab ─────────────────────────────────────────────────────── */
 
 function ContractTab({ token }: { token: ApiTokenDetail }) {
+  if (token.verifiedSource) return <VerifiedSourcePanel addr={token.contractAddress ?? token.address} source={token.verifiedSource} />;
   const rawCreationTx = typeof token.creationTx === 'string' ? token.creationTx.trim() : '';
   const creationTxHash = isValidTransactionHash(rawCreationTx) ? rawCreationTx : null;
   const hasCreationTx = rawCreationTx.length > 0;
@@ -845,6 +848,7 @@ export default function TokenDetailPage() {
                 }`}>
                   {getAssetBadgeLabel(token)}
                 </span>
+                {!isNative && <PqBadge address={token.contractAddress ?? token.address} />}
               </div>
             </div>
           </div>

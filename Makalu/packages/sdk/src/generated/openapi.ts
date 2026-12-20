@@ -651,6 +651,62 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/contracts/{address}/pq": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Post-quantum (PQ) security assessment of a contract.
+         * @description Evaluates the PQ-Safe claim against every gate of the Lithic PQ provenance specification and fails closed. `pqSafe` is true only when every check passes.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description LEP100 token contract address (hex). */
+                    address: components["parameters"]["TokenAddressPath"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Assessment with per-check results and reason codes. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["JsonObject"];
+                    };
+                };
+                /** @description Not a contract address. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description No contract indexed at this address. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/debug": {
         parameters: {
             query?: never;
@@ -895,6 +951,52 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/market-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * LITHO market quote, native supply, bonded voting power and recent transaction rate.
+         * @description Market prices are decimal strings. Supply and bondedTokens are raw ulitho strings (18 decimals); transactionsPerSecond is a decimal string over the last 60 seconds. Missing or stale provider data is null, never a synthetic live quote. Market cap based on total supply is a total-supply valuation, not circulating market cap.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Market and chain metrics with independent unavailable states. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["JsonObject"];
+                    };
+                };
+                /** @description Market summary temporarily unavailable. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/nfts": {
         parameters: {
             query?: never;
@@ -979,7 +1081,7 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** LITHO token price snapshot (external feed, cached). */
+        /** LITHO traded or launch price from Ignite DEX, with a fresh Magma reference fallback (cached). */
         get: {
             parameters: {
                 query?: never;
@@ -989,7 +1091,7 @@ export type paths = {
             };
             requestBody?: never;
             responses: {
-                /** @description Price + change-24h. */
+                /** @description Nullable price with quote currency, source, kind, timestamp, and optional 24-hour change. Testnet retains its fixed simulation price. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -1015,7 +1117,7 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Fetch a Quantt research insight through the server-side adapter. */
+        /** Fetch a QUANTTS market snapshot through the server-side partner adapter. */
         get: {
             parameters: {
                 query: {
@@ -1258,6 +1360,50 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/tokens/{address}/icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Redirect to the token's artwork (pinned first-party art, else the Degens registry). */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description LEP100 token contract address (hex). */
+                    address: components["parameters"]["TokenAddressPath"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Redirect to the icon image. */
+                302: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description No icon for this token. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tokens/{address}/roles": {
         parameters: {
             query?: never;
@@ -1341,6 +1487,66 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/tokens/{address}/verify-deployer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record that the signed-in Thanos account is the token's recorded deployer. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description LEP100 token contract address (hex). */
+                    address: components["parameters"]["TokenAddressPath"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Deployer verified. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["JsonObject"];
+                    };
+                };
+                /** @description Invalid token contract address. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Sign-in with the deployer wallet on this network is required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The signed-in account is not the recorded deployer. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/txs": {
         parameters: {
             query?: never;
@@ -1410,6 +1616,64 @@ export type paths = {
                     content?: never;
                 };
                 /** @description Not found in DB or on-chain. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/txs/{hash}/inclusions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every block that included this transaction hash, newest first. */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Page size. Capped server-side at 100. */
+                    limit?: components["parameters"]["LimitQuery"];
+                    /** @description Skip the first N results. */
+                    offset?: components["parameters"]["OffsetQuery"];
+                };
+                header?: never;
+                path: {
+                    /** @description Transaction hash (0x-prefixed 32-byte EVM hash or 64-char Cosmos hash). */
+                    hash: components["parameters"]["TxHashPath"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Inclusion list. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["JsonObject"];
+                    };
+                };
+                /** @description Invalid transaction hash. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Inclusion history is not enabled on this deployment. */
                 404: {
                     headers: {
                         [name: string]: unknown;

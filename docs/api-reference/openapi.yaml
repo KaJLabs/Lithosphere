@@ -154,6 +154,22 @@ paths:
       responses:
         '200': { description: Transaction detail. }
         '404': { description: Not found in DB or on-chain. }
+  /txs/{hash}/inclusions:
+    get:
+      tags: [Transactions]
+      summary: Every block that included this transaction hash, newest first.
+      parameters:
+        - $ref: '#/components/parameters/TxHashPath'
+        - $ref: '#/components/parameters/LimitQuery'
+        - $ref: '#/components/parameters/OffsetQuery'
+      responses:
+        '400': { description: Invalid transaction hash. }
+        '404': { description: Inclusion history is not enabled on this deployment. }
+        '200':
+          description: Inclusion list.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JsonObject' }
   /txs/{hash}/logs:
     get:
       tags: [Transactions]
@@ -245,6 +261,47 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/JsonObject' }
         '404': { description: Token not indexed. }
+  /tokens/{address}/icon:
+    get:
+      tags: [Tokens]
+      summary: Redirect to the token's artwork (pinned first-party art, else the Degens registry).
+      parameters:
+        - $ref: '#/components/parameters/TokenAddressPath'
+      responses:
+        '302': { description: Redirect to the icon image. }
+        '404': { description: No icon for this token. }
+  /tokens/{address}/verify-deployer:
+    post:
+      tags: [Tokens]
+      summary: Record that the signed-in Thanos account is the token's recorded deployer.
+      parameters:
+        - $ref: '#/components/parameters/TokenAddressPath'
+      responses:
+        '200':
+          description: Deployer verified.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JsonObject' }
+        '400': { description: Invalid token contract address. }
+        '401': { description: Sign-in with the deployer wallet on this network is required. }
+        '403': { description: The signed-in account is not the recorded deployer. }
+  /contracts/{address}/pq:
+    get:
+      tags: [Tokens]
+      summary: Post-quantum (PQ) security assessment of a contract.
+      description: >-
+        Evaluates the PQ-Safe claim against every gate of the Lithic PQ provenance
+        specification and fails closed. `pqSafe` is true only when every check passes.
+      parameters:
+        - $ref: '#/components/parameters/TokenAddressPath'
+      responses:
+        '200':
+          description: Assessment with per-check results and reason codes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JsonObject' }
+        '400': { description: Not a contract address. }
+        '404': { description: No contract indexed at this address. }
   /tokens/{address}/roles:
     get:
       tags: [Tokens]

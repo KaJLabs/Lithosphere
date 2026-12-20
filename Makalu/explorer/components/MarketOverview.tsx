@@ -24,6 +24,16 @@ export function supplyValuation(supply: string, price: string): string {
   return `${(cents / BigInt(100)).toLocaleString('en-US')}.${(cents % BigInt(100)).toString().padStart(2, '0')}`;
 }
 
+/** A quote rounded for display: cents from $1 up, four significant digits below it. */
+export function formatUsdPrice(price: string): string {
+  const value = Number(price);
+  if (!Number.isFinite(value) || value < 0) return price;
+  if (value >= 1 || value === 0) {
+    return value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  return value.toLocaleString('en-US', { maximumSignificantDigits: 4 });
+}
+
 // Project-supplied circulation until an authoritative circulating-supply feed is available.
 const CIRCULATING_SUPPLY = '60000000000000000000000000';
 
@@ -36,7 +46,7 @@ export default function MarketOverview() {
   const items = [
     {
       label: market?.kind === 'launch price' ? 'LITHO launch price' : 'LITHO price',
-      value: price ? `$${/^\d+(?:\.\d{1,2})?$/.test(price) ? Number(price).toFixed(2) : price} USD` : unavailable,
+      value: price ? `$${formatUsdPrice(price)} USD` : unavailable,
       detail: price ? market.kind === 'launch price' ? 'Ignite DEX · Fixed launch price; open-market trading has not started' : `${market.source} · ${market.kind}` : 'Waiting for a fresh Ignite or Magma quote',
     },
     {

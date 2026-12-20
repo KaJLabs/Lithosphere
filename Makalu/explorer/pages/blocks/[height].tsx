@@ -6,8 +6,8 @@ import { useEffect, useState } from 'react';
 import { TxStatusBadge } from '@/components/Badges';
 import DataTable, { type Column } from '@/components/DataTable';
 import ErrorState from '@/components/ErrorState';
-import { FormattedValueElement } from '@/components/FormattedValueElement';
 import Loading from '@/components/Loading';
+import TxValue from '@/components/TxValue';
 import { useApi } from '@/lib/api';
 import { EXPLORER_TITLE } from '@/lib/constants';
 import { formatNumber, formatTimestamp, timeAgo, truncateHash, formatValue } from '@/lib/format';
@@ -155,10 +155,7 @@ export default function BlockDetailPage() {
       header: 'Value',
       render: (tx) => (
         <span className="text-sm">
-          <FormattedValueElement 
-            formattedStr={formatValue(tx.value, tx.denom)}
-            tokenAddress={tx.tokenTransferAmount ? tx.contractAddress : undefined}
-          />
+          <TxValue tx={tx} />
         </span>
       ),
     },

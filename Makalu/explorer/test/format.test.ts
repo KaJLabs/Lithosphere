@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import {
+  formatTokenAmount,
   cleanMethod,
   formatBlockTime,
   formatGas,
@@ -183,6 +184,20 @@ describe('formatSupply', () => {
   it('respects custom decimals', () => {
     // 100 tokens with 6 decimals
     expect(formatSupply('100000000', 6)).toBe('100');
+  });
+});
+
+describe('formatTokenAmount', () => {
+  it('keeps up to six fractional digits without rounding up', () => {
+    expect(formatTokenAmount('134636167320322920440', 18)).toBe('134.636167');
+    expect(formatTokenAmount('1000000000000000000', 18)).toBe('1');
+    expect(formatTokenAmount('1234567890', 6)).toBe('1,234.56789');
+    expect(formatTokenAmount('999999999999999999', 18)).toBe('0.999999');
+  });
+  it('marks dust instead of showing zero', () => {
+    expect(formatTokenAmount('1', 18)).toBe('<0.000001');
+    expect(formatTokenAmount('0', 18)).toBe('0');
+    expect(formatTokenAmount(null, 18)).toBe('0');
   });
 });
 

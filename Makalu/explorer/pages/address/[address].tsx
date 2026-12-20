@@ -6,13 +6,15 @@ import { useRouter } from 'next/router';
 import { useState, useCallback, useEffect } from 'react';
 
 import DnnsName from '@/components/DnnsName';
-import { FormattedValueElement } from '@/components/FormattedValueElement';
+import PqBadge from '@/components/PqBadge';
+import TxValue, { DirectionBadge, txDirection } from '@/components/TxValue';
+import VerifiedSourcePanel from '@/components/VerifiedSourcePanel';
 import { useApi } from '@/lib/api';
 import { EXPLORER_TITLE } from '@/lib/constants';
-import { formatNumber, formatSupply, truncateHash, timeAgo, formatTimestamp, formatLitho, formatValue, preferLitho, truncateAddressSmart, altAddressFormat } from '@/lib/format';
+import { formatNumber, formatSupply, truncateHash, timeAgo, formatTimestamp, formatLitho, preferLitho, truncateAddressSmart, altAddressFormat } from '@/lib/format';
 import { getPreferredTxHash, isValidTransactionHash } from '@/lib/tx';
 
-import type { VerifiedSource, ApiAddress, ApiTx, ApiTokenDetail, ApiTokenHolderList, ApiPrice, ApiAddressTxList, PageInfo, ApiAddressToken, ApiAddressTokenTransferList, ApiTokenTransferList } from '@/lib/types';
+import type { ApiAddress, ApiTx, ApiTokenDetail, ApiTokenHolderList, ApiPrice, ApiAddressTxList, PageInfo, ApiAddressToken, ApiAddressTokenTransferList, ApiTokenTransferList } from '@/lib/types';
 
 /* ── Tabs ─────────────────────────────────────────────────────────────── */
 
@@ -332,12 +334,16 @@ function TxTable({
                       {truncateHash(tx.fromAddr, 10, 6)}
                     </Link>
                   </div>
-                  <div className="flex min-w-0 items-center lg:block">
+                  <div className="flex min-w-0 items-center">
                     <span className="mr-2 w-16 shrink-0 text-xs text-white/40 lg:hidden">To</span>
+                    <DirectionBadge direction={txDirection(
+                      isCurrentAddress(tx.fromAddr, tx.evmFromAddr, tx.cosmosFromAddr),
+                      isCurrentAddress(tx.toAddr, tx.evmToAddr, tx.cosmosToAddr),
+                    )} />
                     {tx.toAddr ? (
                       <Link
                         href={`/address/${tx.toAddr}`}
-                        className={`block truncate font-mono text-sm transition ${isCurrentAddress(tx.toAddr, tx.evmToAddr, tx.cosmosToAddr) ? 'text-white/50' : 'text-emerald-300 hover:text-emerald-200'}`}
+                        className={`block min-w-0 truncate font-mono text-sm transition ${isCurrentAddress(tx.toAddr, tx.evmToAddr, tx.cosmosToAddr) ? 'text-white/50' : 'text-emerald-300 hover:text-emerald-200'}`}
                         title={tx.toAddr}
                       >
                         {truncateHash(tx.toAddr, 10, 6)}
@@ -349,10 +355,7 @@ function TxTable({
                   <div className="flex min-w-0 items-start lg:block">
                     <span className="mr-2 w-16 shrink-0 text-xs text-white/40 lg:hidden">Value</span>
                     <span className="block min-w-0 text-sm text-white/80">
-                      <FormattedValueElement
-                        formattedStr={formatValue(tx.value, tx.denom)}
-                        tokenAddress={tx.tokenTransferAmount ? tx.contractAddress : undefined}
-                      />
+                      <TxValue tx={tx} />
                     </span>
                   </div>
                   <div className="flex min-w-0 items-center lg:block">
@@ -736,76 +739,8 @@ function HoldersTab({ addr, tokenDetail }: { addr: string; tokenDetail?: ApiToke
 
 /* ── Contract tab (token contract) ─────────────────────────────────── */
 
-function VerifiedSourceRow({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-4 px-5 py-4 min-w-0">
-      <div className="sm:w-44 shrink-0 text-sm text-white/45">{label}</div>
-      <div className="flex-1 min-w-0 text-sm text-white break-all break-words">{children}</div>
-    </div>
-  );
-}
-
-function VerifiedSourceTab({ addr, source }: { addr: string; source: VerifiedSource }) {
-  const sourceUrl = source.sourceUrl.startsWith('https://') ? source.sourceUrl : null;
-  return (
-    <div className="p-6 space-y-6">
-      <div className="flex items-start gap-3">
-        <VerificationMark label="Contract source verified" />
-        <p className="text-sm text-[var(--color-text-secondary)]">
-          Contract source verified. Lithoscan rebuilt this contract from its public source and matched it to the chain on {source.checkedAt}. {source.match}
-        </p>
-      </div>
-
-      <div className="rounded-2xl border border-white/10 bg-white/[0.03] overflow-hidden">
-        <div className="px-5 py-3 border-b border-white/10 text-sm font-medium text-white/60">Contract Source</div>
-        <div className="divide-y divide-white/5">
-          <VerifiedSourceRow label="Contract Address">
-            <span className="font-mono">{preferLitho(addr)}</span>
-            <span className="inline-block ml-2 align-middle"><CopyBtn text={preferLitho(addr)} /></span>
-          </VerifiedSourceRow>
-          <VerifiedSourceRow label="Contract Name"><span className="font-mono">{source.contractName}</span></VerifiedSourceRow>
-          <VerifiedSourceRow label="Source">
-            {sourceUrl ? (
-              <a href={sourceUrl} target="_blank" rel="noopener noreferrer" className="font-mono text-emerald-300 hover:text-emerald-200 transition">{source.sourcePath}</a>
-            ) : <span className="font-mono">{source.sourcePath}</span>}
-          </VerifiedSourceRow>
-          <VerifiedSourceRow label="Commit"><span className="font-mono">{source.commit}</span></VerifiedSourceRow>
-          <VerifiedSourceRow label="License">{source.license}</VerifiedSourceRow>
-          <VerifiedSourceRow label="Compiler"><span className="font-mono">solc {source.compiler}</span></VerifiedSourceRow>
-          <VerifiedSourceRow label="EVM Version"><span className="font-mono">{source.evmVersion}</span></VerifiedSourceRow>
-          <VerifiedSourceRow label="Optimization">
-            {source.optimizer.enabled ? `Enabled, ${source.optimizer.runs} runs` : 'Disabled'}{source.viaIR ? ', via IR' : ''}
-          </VerifiedSourceRow>
-          {isValidTransactionHash(source.deployTx) && (
-            <VerifiedSourceRow label="Creation Tx">
-              <Link href={`/txs/${source.deployTx}`} className="font-mono text-emerald-300 hover:text-emerald-200 transition">{source.deployTx}</Link>
-              <span className="ml-2 text-white/40">(block {formatNumber(source.deployBlock)})</span>
-            </VerifiedSourceRow>
-          )}
-        </div>
-      </div>
-
-      <div className="rounded-2xl border border-white/10 bg-white/[0.03] overflow-hidden">
-        <div className="px-5 py-3 border-b border-white/10 text-sm font-medium text-white/60">Constructor Arguments</div>
-        <div className="p-5">
-          <pre className="rounded-xl bg-black/30 border border-white/5 p-4 font-mono text-xs text-white/60 overflow-auto max-h-40 whitespace-pre-wrap break-all">{source.constructorArgs}</pre>
-        </div>
-      </div>
-
-      <div className="rounded-2xl border border-white/10 bg-white/[0.03] overflow-hidden">
-        <div className="px-5 py-3 border-b border-white/10 text-sm font-medium text-white/60">Contract ABI</div>
-        <div className="p-5">
-          <pre className="rounded-xl bg-black/30 border border-white/5 p-4 font-mono text-xs text-white/60 overflow-auto max-h-80 whitespace-pre-wrap">
-            {JSON.stringify(source.abi, null, 2)}
-          </pre>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function ContractTab({ addr, tokenDetail }: { addr: string; tokenDetail: ApiTokenDetail | null }) {
-  if (tokenDetail?.verifiedSource) return <VerifiedSourceTab addr={addr} source={tokenDetail.verifiedSource} />;
+  if (tokenDetail?.verifiedSource) return <VerifiedSourcePanel addr={addr} source={tokenDetail.verifiedSource} />;
   const verified = tokenDetail?.verified ?? false;
   const isNft = isNftTokenDetail(tokenDetail);
   const rawCreationTx = typeof tokenDetail?.creationTx === 'string' ? tokenDetail.creationTx.trim() : '';
@@ -1187,6 +1122,7 @@ function TokenContractLayout({
             }`}>
               {isToken ? getTokenTypeLabel(tokenDetail) : account.runtime === 'lithic' ? 'Lithic' : 'Contract'}
             </span>
+            <PqBadge address={account.evmAddress ?? account.address} />
           </div>
         </div>
 

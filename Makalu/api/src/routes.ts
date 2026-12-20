@@ -9,7 +9,7 @@ import { bech32 } from 'bech32';
 import { randomBytes, createHmac, timingSafeEqual } from 'node:crypto';
 import { verifyMessage, isAddress, getAddress } from 'ethers';
 import { query, slowQuery } from './db.js';
-import { findDegensIcon, isOfficialToken, officialTokenIcon } from './token-icons.js';
+import { findDegensIcon, hasConfirmedIdentity, isOfficialToken, officialTokenIcon } from './token-icons.js';
 import { decodeVerifiedLog, decodeVerifiedMethod, getVerifiedContract } from './verified-contracts.js';
 import { logger } from './lib/logger.js';
 import { audit } from './lib/audit.js';
@@ -17,6 +17,7 @@ import { loadCachedShared } from './lib/shared-cache.js';
 import { metricDeadline } from './metric-deadline.js';
 import { recoverTxMemo } from './tx-memo.js';
 import { fetchLithoMarketPrice, fetchNativeSupply } from './market-data.js';
+import { assessPq } from './pq-assessment.js';
 import {
   isEvmTxHash,
   normalizeEvmTxHash,
@@ -766,6 +767,16 @@ function configuredChainId(): number {
   return Number(process.env.LITHO_CHAIN_ID || '700777');
 }
 
+/** A token earns the verified badge when its identity is confirmed (first-party or
+ * operator-confirmed with the project), or when its source is verified and its
+ * recorded deployer proved control of the deploying key. */
+export function hasVerifiedBadge(c: { address: string; verified: boolean | null; deployer_verified_at: Date | null }): boolean {
+  const chainId = configuredChainId();
+  if (hasConfirmedIdentity(c.address, chainId)) return true;
+  const sourceVerified = c.verified === true || getVerifiedContract(c.address, chainId) !== null;
+  return sourceVerified && c.deployer_verified_at != null;
+}
+
 /** Decode method name from input_data's first 4 bytes. Calls to a verified
  * contract use that contract's own ABI before the generic selector table. */
 export function decodeMethodName(inputData?: string | null, to?: string | null): string | undefined {
@@ -1426,7 +1437,7 @@ function mapTx(r: TxRow, evmHash?: string | null, evmExtra?: { input_data?: stri
   };
 }
 
-async function enrichTokenInfo<T extends { tokenTransferAmount?: string | null; evmHash?: string; evmToAddr?: string; contractAddress?: string }>(mapped: T): Promise<T> {
+async function enrichTokenInfo<T extends { tokenTransferAmount?: string | null; tokenDecimals?: number; evmHash?: string; evmToAddr?: string; contractAddress?: string }>(mapped: T): Promise<T> {
   if (mapped.contractAddress) return mapped;
 
   // Primary: use token_transfers table — authoritative Transfer event data from receipt.
@@ -1434,8 +1445,8 @@ async function enrichTokenInfo<T extends { tokenTransferAmount?: string | null; 
   // Pick the transfer with the largest value (most significant token moved).
   if (mapped.evmHash) {
     try {
-      const ttRows = await query<{ contract_address: string; symbol: string | null; value: string }>(
-        `SELECT tt.contract_address, c.symbol, tt.value
+      const ttRows = await query<{ contract_address: string; symbol: string | null; decimals: number | null; value: string }>(
+        `SELECT tt.contract_address, c.symbol, c.decimals, tt.value
          FROM token_transfers tt
          LEFT JOIN contracts c ON LOWER(c.address) = LOWER(tt.contract_address)
          WHERE LOWER(tt.tx_hash) = LOWER($1)
@@ -1448,6 +1459,7 @@ async function enrichTokenInfo<T extends { tokenTransferAmount?: string | null; 
           ...mapped,
           tokenTransferAmount: ttRows[0].value,
           tokenSymbol: ttRows[0].symbol ?? undefined,
+          tokenDecimals: ttRows[0].decimals ?? undefined,
           contractAddress: ttRows[0].contract_address,
         };
       }
@@ -1458,12 +1470,12 @@ async function enrichTokenInfo<T extends { tokenTransferAmount?: string | null; 
   // look up the symbol by evmToAddr (= the token contract for a direct transfer() call).
   if (!mapped.tokenTransferAmount || !mapped.evmToAddr) return mapped;
   try {
-    const rows = await query<{ symbol: string | null; name: string | null }>(
-      `SELECT symbol, name FROM contracts WHERE LOWER(address) = LOWER($1) LIMIT 1`,
+    const rows = await query<{ symbol: string | null; name: string | null; decimals: number | null }>(
+      `SELECT symbol, name, decimals FROM contracts WHERE LOWER(address) = LOWER($1) LIMIT 1`,
       [mapped.evmToAddr]
     );
     if (rows[0]?.symbol) {
-      return { ...mapped, tokenSymbol: rows[0].symbol, contractAddress: mapped.evmToAddr };
+      return { ...mapped, tokenSymbol: rows[0].symbol, tokenDecimals: rows[0].decimals ?? undefined, contractAddress: mapped.evmToAddr };
     }
     // Not in the contracts table — the token is real on-chain but unindexed.
     // Read symbol()/name() live so the transfer shows a token name instead of a
@@ -1486,6 +1498,7 @@ async function enrichTokenInfoBatch<
     evmToAddr?: string;
     contractAddress?: string;
     tokenSymbol?: string;
+    tokenDecimals?: number;
   },
 >(items: T[]): Promise<T[]> {
   if (items.length === 0) return items;
@@ -1498,11 +1511,12 @@ async function enrichTokenInfoBatch<
   )];
 
   const transferRows = hashes.length > 0
-    ? await query<{ tx_hash: string; contract_address: string; symbol: string | null; value: string }>(
+    ? await query<{ tx_hash: string; contract_address: string; symbol: string | null; decimals: number | null; value: string }>(
         `SELECT DISTINCT ON (LOWER(tt.tx_hash))
            LOWER(tt.tx_hash) AS tx_hash,
            tt.contract_address,
            c.symbol,
+           c.decimals,
            tt.value
          FROM token_transfers tt
          LEFT JOIN contracts c ON LOWER(c.address) = LOWER(tt.contract_address)
@@ -1518,6 +1532,7 @@ async function enrichTokenInfoBatch<
       {
         contractAddress: row.contract_address,
         tokenSymbol: row.symbol ?? undefined,
+        tokenDecimals: row.decimals ?? undefined,
         tokenTransferAmount: row.value,
       },
     ])
@@ -1531,15 +1546,15 @@ async function enrichTokenInfoBatch<
   )];
 
   const contractRows = contractLookups.length > 0
-    ? await query<{ address: string; symbol: string | null }>(
-        `SELECT LOWER(address) AS address, symbol
+    ? await query<{ address: string; symbol: string | null; decimals: number | null }>(
+        `SELECT LOWER(address) AS address, symbol, decimals
          FROM contracts
          WHERE LOWER(address) = ANY($1)`,
         [contractLookups]
       ).catch(() => [])
     : [];
 
-  const contractByAddress = new Map(contractRows.map((row) => [row.address, row.symbol ?? undefined]));
+  const contractByAddress = new Map(contractRows.map((row) => [row.address, row]));
 
   return items.map((item) => {
     if (item.contractAddress) return item;
@@ -1551,6 +1566,7 @@ async function enrichTokenInfoBatch<
         ...item,
         tokenTransferAmount: transfer.tokenTransferAmount,
         tokenSymbol: transfer.tokenSymbol,
+        tokenDecimals: transfer.tokenDecimals,
         contractAddress: transfer.contractAddress,
       };
     }
@@ -1559,7 +1575,8 @@ async function enrichTokenInfoBatch<
 
     return {
       ...item,
-      tokenSymbol: contractByAddress.get(item.evmToAddr.toLowerCase()) ?? item.tokenSymbol,
+      tokenSymbol: contractByAddress.get(item.evmToAddr.toLowerCase())?.symbol ?? item.tokenSymbol,
+      tokenDecimals: contractByAddress.get(item.evmToAddr.toLowerCase())?.decimals ?? item.tokenDecimals,
       contractAddress: item.evmToAddr,
     };
   });
@@ -2662,7 +2679,7 @@ export function explorerRouter(): Router {
             contractAddress: c.address,
             runtime: c.runtime ?? 'evm',
             official: isOfficialToken(c.address, Number(process.env.LITHO_CHAIN_ID)),
-            verifiedBadge: (c.verified === true && c.deployer_verified_at != null) || isOfficialToken(c.address, Number(process.env.LITHO_CHAIN_ID)),
+            verifiedBadge: hasVerifiedBadge(c),
             deployerVerified: c.deployer_verified_at != null,
           };
         }),
@@ -2783,6 +2800,34 @@ export function explorerRouter(): Router {
   });
 
   // ── Token detail by contract address (or "native" for LITHO) ────────
+
+  // ── Post-quantum (PQ) security assessment ─────────────────────────
+  // Evaluates the "PQ-Safe" claim for a contract against every gate of the PQ
+  // provenance spec. Fails closed: the label is granted only when all gates pass.
+
+  r.get('/contracts/:address/pq', async (req: Request, res: Response) => {
+    const address = normalizeContractAddress(req.params.address);
+    if (!/^0x[0-9a-f]{40}$/i.test(address)) {
+      res.status(400).json({ error: 'Enter a contract address (0x… or litho1…).' });
+      return;
+    }
+    try {
+      const chainId = configuredChainId();
+      const verifiedSource = getVerifiedContract(address, chainId);
+      const rows = await query<{ abi: unknown[] | null }>(
+        'SELECT abi FROM contracts WHERE LOWER(address) = $1 LIMIT 1', [address.toLowerCase()]
+      );
+      if (!rows[0] && !verifiedSource) {
+        res.status(404).json({ error: 'No contract is indexed at this address.' });
+        return;
+      }
+      res.setHeader('Cache-Control', 'public, max-age=60');
+      res.json(assessPq({ address, chainId, verifiedSource, abi: Array.isArray(rows[0]?.abi) ? rows[0].abi : null }));
+    } catch (err) {
+      logger.error({ err: err instanceof Error ? err.message : String(err) }, '[api] /contracts/:address/pq error');
+      res.status(500).json({ error: 'Internal server error' });
+    }
+  });
 
   r.get('/tokens/:address/icon', async (req: Request, res: Response) => {
     const address = normalizeContractAddress(req.params.address);
@@ -2914,7 +2959,7 @@ export function explorerRouter(): Router {
         verified: c.verified === true || verifiedSource != null,
         ...(verifiedSource ? { contractName: verifiedSource.name, verifiedSource } : {}),
         deployerVerified: c.deployer_verified_at != null,
-        verifiedBadge: (c.verified === true && c.deployer_verified_at != null) || isOfficialToken(c.address, Number(process.env.LITHO_CHAIN_ID)),
+        verifiedBadge: hasVerifiedBadge(c),
       });
     } catch (err) {
       logger.error({ err: err instanceof Error ? err.message : String(err) }, '[api] /tokens/:address error');
@@ -3814,7 +3859,7 @@ export function explorerRouter(): Router {
         res.status(403).json({ error: 'Only the recorded contract deployer can verify this account.' });
         return;
       }
-      res.json({ deployerVerified: true, verifiedBadge: rows[0].verified === true });
+      res.json({ deployerVerified: true, verifiedBadge: rows[0].verified === true || getVerifiedContract(address, configuredChainId()) !== null || hasConfirmedIdentity(address, configuredChainId()) });
     } catch (err) {
       logger.error({ err: String(err) }, '[api] deployer verification failed');
       res.status(500).json({ error: 'Could not verify the deployer. Please retry.' });

@@ -53,6 +53,7 @@ export interface ApiTx {
   toAddr: string | null;
   value: string;
   tokenTransferAmount?: string;
+  tokenDecimals?: number;
   denom?: string;
   feePaid: string;
   gasUsed?: string | null;
@@ -195,25 +196,68 @@ export interface ApiAddress {
   sourceVerified?: boolean;
 }
 
-/** A Solidity contract the Lithoscan operators rebuilt from source and matched on chain. */
-export interface VerifiedSource {
+interface VerifiedSourceBase {
   name: string;
   contractName: string;
   sourcePath: string;
-  repository: string;
-  commit: string;
   sourceUrl: string;
   license: string;
   compiler: string;
-  evmVersion: string;
-  optimizer: { enabled: boolean; runs: number };
-  viaIR: boolean;
-  constructorArgs: string;
   deployTx: string;
   deployBlock: number;
   match: string;
   checkedAt: string;
   abi: unknown[];
+}
+
+/** A Solidity contract the Lithoscan operators rebuilt from source and matched on chain. */
+export interface SolidityVerifiedSource extends VerifiedSourceBase {
+  /** Absent on responses from API builds that predate Lithic entries. */
+  language?: 'Solidity';
+  repository: string;
+  commit: string;
+  evmVersion: string;
+  optimizer: { enabled: boolean; runs: number };
+  viaIR: boolean;
+  constructorArgs: string;
+}
+
+/** A Lithic contract lithc rebuilt to the exact code hash the LithoVM gateway recorded. */
+export interface LithicVerifiedSource extends VerifiedSourceBase {
+  language: 'Lithic';
+  target: string;
+  compilerSource: { repository: string; commit: string; path: string };
+  sourceHash: string;
+  codeHash: string;
+  codeBytes: number;
+  sourceCode: string;
+  derivedFrom: { repository: string; commit: string; path: string; changes: string[] };
+}
+
+export type VerifiedSource = SolidityVerifiedSource | LithicVerifiedSource;
+
+export interface PqCheck {
+  id: string;
+  title: string;
+  result: 'pass' | 'fail' | 'missing';
+  reason?: string;
+  detail: string;
+}
+
+/** GET /contracts/:address/pq — the PQ-Safe claim checked against the PQ provenance spec. */
+export interface PqAssessment {
+  address: string;
+  chainId: number;
+  network: string;
+  status: 'POST_QUANTUM_AUTH_VERIFIED' | 'NOT_PQ_VERIFIED';
+  pqSafe: boolean;
+  validAtDeployment: boolean;
+  currentlyCompliant: boolean;
+  summary: string;
+  reasonCodes: string[];
+  checks: PqCheck[];
+  evaluatedAt: string;
+  specification: { title: string; url: string }[];
 }
 
 export interface ApiTokenDetail {

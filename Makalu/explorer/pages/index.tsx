@@ -8,6 +8,7 @@ import { FormattedValueElement } from '@/components/FormattedValueElement';
 import SearchBar from '@/components/SearchBar';
 import MarketOverview from '@/components/MarketOverview';
 import SyncStatusBanner from '@/components/SyncStatusBanner';
+import TxValue from '@/components/TxValue';
 import { useApi } from '@/lib/api';
 import { EXPLORER_TITLE, POLL_INTERVAL } from '@/lib/constants';
 import { formatNumber, timeAgo, truncateHash, formatValue, formatSupply, formatGasPrice } from '@/lib/format';
@@ -419,14 +420,7 @@ function HomeContent({ initialStats, initialValidators }: HomeProps) {
                           <div className="min-w-0 sm:col-span-2 xl:col-span-1 xl:min-w-[9rem] xl:text-right">
                             <div className="text-sm font-medium text-white/55">Value:</div>
                             <div className="mt-1 min-w-0 text-[15px] text-white/90 sm:text-base">
-                              <FormattedValueElement
-                                formattedStr={tx.tokenTransferAmount
-                                  ? (tx.tokenSymbol
-                                      ? `${formatSupply(tx.tokenTransferAmount)} ${tx.tokenSymbol}`
-                                      : formatSupply(tx.tokenTransferAmount))
-                                  : formatValue(tx.value, tx.denom)}
-                                tokenAddress={tx.tokenTransferAmount ? tx.contractAddress : undefined}
-                              />
+                              <TxValue tx={tx} />
                             </div>
                           </div>
                         </div>

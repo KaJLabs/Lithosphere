@@ -3,11 +3,11 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useState } from 'react';
 
-import { FormattedValueElement } from '@/components/FormattedValueElement';
 import SyncStatusBanner from '@/components/SyncStatusBanner';
+import TxValue from '@/components/TxValue';
 import { useApi } from '@/lib/api';
 import { EXPLORER_TITLE, POLL_INTERVAL } from '@/lib/constants';
-import { truncateHash, formatNumber, timeAgo, formatTimestamp, formatValue, formatSupply } from '@/lib/format';
+import { truncateHash, formatNumber, timeAgo, formatTimestamp } from '@/lib/format';
 import { NETWORK } from '@/lib/network';
 import { getPreferredTxHash, normalizeEvmTxHash } from '@/lib/tx';
 
@@ -199,19 +199,7 @@ export default function TransactionsPage() {
                         <div className="flex min-w-0 items-start lg:block">
                           <span className="mr-2 w-16 shrink-0 text-xs text-white/40 lg:hidden">Value</span>
                           <span className="block min-w-0 text-sm text-white/80">
-                            {tx.tokenTransferAmount ? (
-                              <FormattedValueElement
-                                formattedStr={tx.tokenSymbol
-                                  ? `${formatSupply(tx.tokenTransferAmount)} ${tx.tokenSymbol}`
-                                  : formatSupply(tx.tokenTransferAmount)}
-                                tokenAddress={tx.tokenTransferAmount ? tx.contractAddress : undefined}
-                              />
-                            ) : (
-                              <FormattedValueElement
-                                formattedStr={formatValue(tx.value, tx.denom)}
-                                tokenAddress={tx.tokenTransferAmount ? tx.contractAddress : undefined}
-                              />
-                            )}
+                            <TxValue tx={tx} />
                           </span>
                         </div>
 
