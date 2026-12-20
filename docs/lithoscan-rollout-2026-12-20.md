@@ -67,3 +67,32 @@ API. Its database lacks `contracts.vm`, `contracts.code_hash`,
 `contracts.metadata_checked_at` and `accounts.balance_block`; the API reads
 these tolerantly. Bringing these features to Kamet requires retiring the
 hotfix, a Kamet-specific frontend build (chain 900523) and its own canary.
+
+## Evening follow-up: Top Assets and LITHO price wording
+
+At 18:08 UTC mainnet and Makalu APIs and frontends moved to
+`8911c6c5e72da8c503f3b40da241ca3e33979875`, which merges the Top Assets and
+price-wording change (`10be3d52`) with the TPS 5-second refresh
+(`5ba67bcd`, branch `fix/lithoscan-tps-5s-20261220`) that had been activated
+on mainnet minutes earlier. One build carries both so neither undoes the other.
+
+- `GET /api/top-assets` ranks the home list: LITHO, then LAX, DGN and Wrapped
+  LITHO (`0xb193…fc57`, deployed by the LAX deployer) by exact address, then the
+  LEP100 with the most current holders, then the newest Degens launch on the
+  chain from `degens.lt/v1/discover`, matched to an indexed contract. A token
+  copying a ranked symbol (such as the LITHO-named LEP100 `0xd494…d517`) is
+  never ranked beside it. Without a launch, holder order fills the list.
+- Ignite's LITHO/USDT quote is a moving mark price, so the card reads
+  "LITHO price · Ignite DEX · LITHO/USDT · market price" with Ignite's 24h change.
+
+Canaries beside each live API: all compared endpoints identical except the new
+route. `/txs` is slow on a cold cache (about 14 s) on both the live and candidate
+builds, and the live API itself returned one 500 at the 15 s limit during the
+check; this predates the change. Release records:
+`releases/topassets-20261220/` on both hosts.
+
+| Service | Image |
+| --- | --- |
+| Both APIs | `ghcr.io/kajlabs/lithoscan-api@sha256:2d19899f7f6ea3b6e5045ca56ad46cb839e24ed8b79b3056cf84644d72564c3d` |
+| Mainnet frontend | `ghcr.io/kajlabs/lithoscan-explorer@sha256:b9cf4d5365f0c351bdfba8930b16c7e6935b19b7899b3045b14b624cc5362666` |
+| Makalu frontend | `ghcr.io/kajlabs/lithosphere-explorer@sha256:800dcba9230b0bc8736a70afbf9b298efcba5016b1129b30562b1f7075f77468` |
