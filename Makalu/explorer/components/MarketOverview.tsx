@@ -38,7 +38,7 @@ export function formatUsdPrice(price: string): string {
 const CIRCULATING_SUPPLY = '60000000000000000000000000';
 
 export default function MarketOverview() {
-  const { data, loading, error } = useApi<MarketSummary>('/market-summary', { pollInterval: 60_000 });
+  const { data, loading, error } = useApi<MarketSummary>('/market-summary', { pollInterval: 5_000 });
   const market = error ? null : data?.market;
   const unavailable = loading ? 'Loading…' : 'Unavailable';
   const price = market?.price;
@@ -85,7 +85,7 @@ export default function MarketOverview() {
         </div>)}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-xs text-[var(--color-text-secondary)]">
-        <span>{price && market.updatedAt ? `Quote checked ${new Date(market.updatedAt).toLocaleString()}` : 'Market data refreshes every minute'}
+        <span>{price && market.updatedAt ? `Quote checked ${new Date(market.updatedAt).toLocaleString()}` : 'Price refreshes every minute; TPS every 5 seconds'}
           {price && market.changePercent24h != null && <span className={market.changePercent24h < 0 ? 'ml-2 text-red-500' : 'ml-2 text-emerald-500'}>{market.changePercent24h > 0 ? '+' : ''}{market.changePercent24h.toFixed(2)}% (24h)</span>}
         </span>
         <a href="https://ignite.trade" target="_blank" rel="noopener noreferrer" className="font-medium text-litho-400 hover:underline">Trade on Ignite DEX ↗</a>
