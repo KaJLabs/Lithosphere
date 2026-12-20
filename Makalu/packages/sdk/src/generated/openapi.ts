@@ -1081,7 +1081,7 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** LITHO traded or launch price from Ignite DEX, with a fresh Magma reference fallback (cached). */
+        /** LITHO traded or market price from Ignite DEX, with a fresh Magma reference fallback (cached). */
         get: {
             parameters: {
                 query?: never;
@@ -1541,6 +1541,42 @@ export type paths = {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/top-assets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Home-page asset ranking — LITHO, pinned first-party assets, the LEP100 with the most holders, then the newest Degens launch on this chain. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Ranked tokens; each carries rankReason (native, featured, most-holders or latest-degens-launch). */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["JsonObject"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;

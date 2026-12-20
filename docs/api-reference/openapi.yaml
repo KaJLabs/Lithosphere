@@ -248,6 +248,16 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/JsonObject' }
+  /top-assets:
+    get:
+      tags: [Tokens]
+      summary: Home-page asset ranking — LITHO, pinned first-party assets, the LEP100 with the most holders, then the newest Degens launch on this chain.
+      responses:
+        '200':
+          description: Ranked tokens; each carries rankReason (native, featured, most-holders or latest-degens-launch).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JsonObject' }
   /tokens/{address}:
     get:
       tags: [Tokens]
@@ -437,7 +447,7 @@ paths:
   /price:
     get:
       tags: [Stats]
-      summary: LITHO traded or launch price from Ignite DEX, with a fresh Magma reference fallback (cached).
+      summary: LITHO traded or market price from Ignite DEX, with a fresh Magma reference fallback (cached).
       responses:
         '200':
           description: Nullable price with quote currency, source, kind, timestamp, and optional 24-hour change. Testnet retains its fixed simulation price.

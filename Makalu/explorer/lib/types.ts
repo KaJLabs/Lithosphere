@@ -127,6 +127,12 @@ export interface ApiToken {
   type: 'native' | 'LEP100' | 'LEP100-6';
 }
 
+export type TopAssetReason = 'native' | 'featured' | 'most-holders' | 'latest-degens-launch';
+
+export interface ApiTopAsset extends ApiToken {
+  rankReason: TopAssetReason;
+}
+
 export interface ApiAddressToken {
   contractAddress: string;
   name: string;

@@ -32,6 +32,7 @@ import {
   QUANTT_DEVELOPER_URL,
   QUANTT_RESEARCH_URL,
 } from './quantt.js';
+import { fetchLatestDegensLaunch, rankTopAssets } from './top-assets.js';
 
 /**
  * Strip control characters from a value before interpolating into a log line.
@@ -2603,91 +2604,108 @@ export function explorerRouter(): Router {
 
   // ── Tokens ─────────────────────────────────────────────────────────
 
+  // Shared by /tokens and /top-assets so both rank the same rows.
+  const buildTokenList = async () => {
+    // Query contracts table for deployed tokens, fall back to known tokens
+    const contractTokens = await query<{
+      runtime: string | null;
+      address: string;
+      name: string | null;
+      symbol: string | null;
+      decimals: number | null;
+      total_supply: string | null;
+      contract_type: string | null;
+      creator: string | null;
+      verified: boolean | null;
+      deployer_verified_at: Date | null;
+      created_at: Date;
+    }>(
+      // Dedupe by lower(address): the same contract can exist as two rows that
+      // differ only by EVM-address casing — a checksummed seeded row and a
+      // lowercased indexer-detected row. Collapse them with DISTINCT ON, keeping
+      // the checksummed (seeded) row, which carries the canonical name/symbol.
+      `SELECT runtime, address, name, symbol, decimals, total_supply, contract_type, creator, verified, deployer_verified_at, created_at
+       FROM (
+         SELECT DISTINCT ON (lower(address))
+                CASE WHEN to_jsonb(contracts)->>'vm' = 'lithovm' THEN 'lithic' ELSE 'evm' END AS runtime, address, name, symbol, decimals, total_supply, contract_type, creator, verified, deployer_verified_at, created_at
+         FROM contracts
+         WHERE contract_type = 'token' OR (symbol IS NOT NULL AND contract_type IS DISTINCT FROM 'nft')
+         ORDER BY lower(address), (address = lower(address)), created_at ASC
+       ) deduped
+       ORDER BY created_at DESC`
+    ).catch(() => []);
+
+    // Native LITHO holders = addresses with a non-zero current balance (kept
+    // warm by the indexer's eth_getBalance sweep). The old query unioned every
+    // address that ever sent/received, which counted historical participants.
+    const [holderCount, totalTxCount, tokenTransferIndex] = await Promise.all([
+      query<CountRow>(
+        `SELECT COUNT(*) AS count FROM accounts WHERE balance IS NOT NULL AND balance <> '0'`
+      ).catch(() => [{ count: '0' }]),
+      // Same cached total as /stats/summary (slow pool); the old main-pool COUNT(*)
+      // hit the 15 s timeout every time, so LITHO transfers was always null.
+      metricDeadline(loadTotalTransactionCount()).then(total => total === null ? null : [{ count: String(total) }]),
+      metricDeadline(getTokenTransferIndexStatus()).then(value => value ?? { hasTransfers: false, hasEvmTransactions: false, ready: false }),
+    ]);
+    const tokenStatsByAddress = tokenTransferIndex.ready
+      ? await metricDeadline(loadCached('token-stats-by-contract', 30_000, getTokenStatsByContract))
+      : new Map<string, { holders: number; transfers: number }>();
+
+    const visibleContractTokens = contractTokens.filter((token) => !isHiddenToken(token));
+
+    const tokens = [
+      {
+        symbol: 'LITHO',
+        name: 'Lithosphere',
+        decimals: 18,
+        totalSupply: '1000000000000000000000000000',
+        type: 'native',
+        holders: parseInt(holderCount[0]?.count ?? '0'),
+        transfers: totalTxCount ? parseInt(totalTxCount[0]?.count ?? '0') : null,
+        contractAddress: null,
+        verifiedBadge: true,
+      },
+      ...visibleContractTokens.map((c) => {
+        const type = getAssetType(c.contract_type, c.symbol);
+        const isFungible = isFungibleContractType(c.contract_type, c.symbol);
+        const stats = isFungible ? tokenStatsByAddress?.get(c.address.toLowerCase()) : null;
+        return {
+          symbol: c.symbol ?? 'Unknown',
+          name: c.name ?? 'Unknown Token',
+          decimals: c.decimals ?? getDefaultTokenDecimals(c.contract_type),
+          totalSupply: c.total_supply,
+          type,
+          holders: isFungible && tokenTransferIndex.ready && tokenStatsByAddress ? (stats?.holders ?? 0) : null,
+          transfers: isFungible && tokenTransferIndex.ready && tokenStatsByAddress ? (stats?.transfers ?? 0) : null,
+          contractAddress: c.address,
+          runtime: c.runtime ?? 'evm',
+          official: isOfficialToken(c.address, Number(process.env.LITHO_CHAIN_ID)),
+          verifiedBadge: hasVerifiedBadge(c),
+          deployerVerified: c.deployer_verified_at != null,
+        };
+      }),
+    ];
+    return tokens;
+  };
+
   r.get('/tokens', async (_req: Request, res: Response) => {
     try {
-      // Query contracts table for deployed tokens, fall back to known tokens
-      const contractTokens = await query<{
-        runtime: string | null;
-        address: string;
-        name: string | null;
-        symbol: string | null;
-        decimals: number | null;
-        total_supply: string | null;
-        contract_type: string | null;
-        creator: string | null;
-        verified: boolean | null;
-        deployer_verified_at: Date | null;
-        created_at: Date;
-      }>(
-        // Dedupe by lower(address): the same contract can exist as two rows that
-        // differ only by EVM-address casing — a checksummed seeded row and a
-        // lowercased indexer-detected row. Collapse them with DISTINCT ON, keeping
-        // the checksummed (seeded) row, which carries the canonical name/symbol.
-        `SELECT runtime, address, name, symbol, decimals, total_supply, contract_type, creator, verified, deployer_verified_at, created_at
-         FROM (
-           SELECT DISTINCT ON (lower(address))
-                  CASE WHEN to_jsonb(contracts)->>'vm' = 'lithovm' THEN 'lithic' ELSE 'evm' END AS runtime, address, name, symbol, decimals, total_supply, contract_type, creator, verified, deployer_verified_at, created_at
-           FROM contracts
-           WHERE contract_type = 'token' OR (symbol IS NOT NULL AND contract_type IS DISTINCT FROM 'nft')
-           ORDER BY lower(address), (address = lower(address)), created_at ASC
-         ) deduped
-         ORDER BY created_at DESC`
-      ).catch(() => []);
-
-      // Native LITHO holders = addresses with a non-zero current balance (kept
-      // warm by the indexer's eth_getBalance sweep). The old query unioned every
-      // address that ever sent/received, which counted historical participants.
-      const [holderCount, totalTxCount, tokenTransferIndex] = await Promise.all([
-        query<CountRow>(
-          `SELECT COUNT(*) AS count FROM accounts WHERE balance IS NOT NULL AND balance <> '0'`
-        ).catch(() => [{ count: '0' }]),
-        // Same cached total as /stats/summary (slow pool); the old main-pool COUNT(*)
-        // hit the 15 s timeout every time, so LITHO transfers was always null.
-        metricDeadline(loadTotalTransactionCount()).then(total => total === null ? null : [{ count: String(total) }]),
-        metricDeadline(getTokenTransferIndexStatus()).then(value => value ?? { hasTransfers: false, hasEvmTransactions: false, ready: false }),
-      ]);
-      const tokenStatsByAddress = tokenTransferIndex.ready
-        ? await metricDeadline(loadCached('token-stats-by-contract', 30_000, getTokenStatsByContract))
-        : new Map<string, { holders: number; transfers: number }>();
-
-      const visibleContractTokens = contractTokens.filter((token) => !isHiddenToken(token));
-
-      const tokens = [
-        {
-          symbol: 'LITHO',
-          name: 'Lithosphere',
-          decimals: 18,
-          totalSupply: '1000000000000000000000000000',
-          type: 'native',
-          holders: parseInt(holderCount[0]?.count ?? '0'),
-          transfers: totalTxCount ? parseInt(totalTxCount[0]?.count ?? '0') : null,
-          contractAddress: null,
-          verifiedBadge: true,
-        },
-        ...visibleContractTokens.map((c) => {
-          const type = getAssetType(c.contract_type, c.symbol);
-          const isFungible = isFungibleContractType(c.contract_type, c.symbol);
-          const stats = isFungible ? tokenStatsByAddress?.get(c.address.toLowerCase()) : null;
-          return {
-            symbol: c.symbol ?? 'Unknown',
-            name: c.name ?? 'Unknown Token',
-            decimals: c.decimals ?? getDefaultTokenDecimals(c.contract_type),
-            totalSupply: c.total_supply,
-            type,
-            holders: isFungible && tokenTransferIndex.ready && tokenStatsByAddress ? (stats?.holders ?? 0) : null,
-            transfers: isFungible && tokenTransferIndex.ready && tokenStatsByAddress ? (stats?.transfers ?? 0) : null,
-            contractAddress: c.address,
-            runtime: c.runtime ?? 'evm',
-            official: isOfficialToken(c.address, Number(process.env.LITHO_CHAIN_ID)),
-            verifiedBadge: hasVerifiedBadge(c),
-            deployerVerified: c.deployer_verified_at != null,
-          };
-        }),
-      ];
-
-      res.json(tokens);
+      res.json(await buildTokenList());
     } catch (err) {
       logger.error({ err: err instanceof Error ? err.message : String(err) }, '[api] /tokens error');
+      res.status(500).json({ error: 'Internal server error' });
+    }
+  });
+
+  // Home-page ranking: LITHO, pinned first-party assets, the LEP100 with the most
+  // holders, then the newest Degens launch on this chain (see top-assets.ts).
+  r.get('/top-assets', async (_req: Request, res: Response) => {
+    try {
+      const chainId = Number(process.env.LITHO_CHAIN_ID);
+      const [tokens, latestLaunch] = await Promise.all([buildTokenList(), fetchLatestDegensLaunch(chainId)]);
+      res.json(rankTopAssets(tokens, chainId, latestLaunch));
+    } catch (err) {
+      logger.error({ err: err instanceof Error ? err.message : String(err) }, '[api] /top-assets error');
       res.status(500).json({ error: 'Internal server error' });
     }
   });

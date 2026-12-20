@@ -45,9 +45,9 @@ export default function MarketOverview() {
   const supply = error ? null : data?.totalSupply;
   const items = [
     {
-      label: market?.kind === 'launch price' ? 'LITHO launch price' : 'LITHO price',
+      label: 'LITHO price',
       value: price ? `$${formatUsdPrice(price)} USD` : unavailable,
-      detail: price ? market.kind === 'launch price' ? 'Ignite DEX · Fixed launch price; open-market trading has not started' : `${market.source} · ${market.kind}` : 'Waiting for a fresh Ignite or Magma quote',
+      detail: price ? [market.source, `LITHO/${market.currency}`, market.kind].filter(Boolean).join(' · ') : 'Waiting for a fresh Ignite or Magma quote',
     },
     {
       label: 'Fully diluted valuation (FDV)',

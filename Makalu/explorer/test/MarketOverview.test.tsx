@@ -20,25 +20,27 @@ describe('LITHO market overview', () => {
     expect(screen.getByText('$522,000,000 USD')).toBeInTheDocument();
     expect(screen.getByText('0.000000000000000001 LITHO')).toBeInTheDocument();
   });
-  it('labels a launch quote separately from a traded market price', () => {
+  it('presents the moving Ignite quote as a market price, never a fixed launch price', () => {
     useApi.mockReturnValue({ loading: false, error: null, data: {
-      market: { price: '8.7', currency: 'USDT', source: 'Ignite DEX', kind: 'launch price' },
+      market: { price: '8.510432517279984', currency: 'USDT', source: 'Ignite DEX', kind: 'market price', changePercent24h: 1.217423053927624, updatedAt: '2026-12-20T17:00:00Z' },
       totalSupply: '1000000000000000000000000000',
     } });
     render(<MarketOverview />);
-    expect(screen.getByText('LITHO launch price')).toBeInTheDocument();
-    expect(screen.getByText('$8.70 USD')).toBeInTheDocument();
-    expect(screen.getByText('Fully diluted valuation (FDV)')).toBeInTheDocument();
-    expect(screen.getByText(/open-market trading has not started/)).toBeInTheDocument();
+    expect(screen.getByText('LITHO price')).toBeInTheDocument();
+    expect(screen.getByText('$8.51 USD')).toBeInTheDocument();
+    expect(screen.getByText('Ignite DEX · LITHO/USDT · market price')).toBeInTheDocument();
+    expect(screen.getByText('+1.22% (24h)')).toBeInTheDocument();
+    expect(screen.queryByText(/launch price/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/fixed/i)).not.toBeInTheDocument();
   });
-  it('rounds a long launch quote to cents', () => {
+  it('rounds a long quote to cents', () => {
     expect(formatUsdPrice('6.8271546327296')).toBe('6.83');
     expect(formatUsdPrice('6.7771810550926')).toBe('6.78');
     expect(formatUsdPrice('1234.5')).toBe('1,234.50');
     expect(formatUsdPrice('0.000123456')).toBe('0.0001235');
     expect(formatUsdPrice('0')).toBe('0.00');
     useApi.mockReturnValue({ loading: false, error: null, data: {
-      market: { price: '6.8271546327296', currency: 'USDT', source: 'Ignite DEX', kind: 'launch price' },
+      market: { price: '6.8271546327296', currency: 'USDT', source: 'Ignite DEX', kind: 'market price' },
       totalSupply: '1000000000000000000000000000',
     } });
     render(<MarketOverview />);

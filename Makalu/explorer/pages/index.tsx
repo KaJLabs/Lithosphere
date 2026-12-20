@@ -15,9 +15,14 @@ import { formatNumber, timeAgo, truncateHash, formatValue, formatSupply, formatG
 import { NETWORK, WALLET_CHAIN } from '@/lib/network';
 import { getPreferredTxHash } from '@/lib/tx';
 
-import type { StatsSummary, ApiBlock, ApiTxList, ApiValidator, ApiToken } from '@/lib/types';
+import type { StatsSummary, ApiBlock, ApiTxList, ApiValidator, ApiTopAsset, TopAssetReason } from '@/lib/types';
 import type { GetServerSideProps } from 'next';
 
+/** Why an asset holds its Top Assets slot, where the reason is not self-evident. */
+const TOP_ASSET_TAGS: Partial<Record<TopAssetReason, string>> = {
+  'most-holders': 'Most holders',
+  'latest-degens-launch': 'Latest Degens launch',
+};
 
 const SSR_API_TIMEOUT_MS = 8_000;
 
@@ -100,19 +105,14 @@ function HomeContent({ initialStats, initialValidators }: HomeProps) {
     initialData: initialValidators ?? undefined,
   });
 
-  const { data: tokensData, loading: tokensLoading } = useApi<ApiToken[]>('/tokens', {
+  const { data: tokensData, loading: tokensLoading, error: tokensError } = useApi<ApiTopAsset[]>('/top-assets', {
     pollInterval: POLL_INTERVAL,
   });
 
   const topValidators = Array.isArray(validators) ? validators.slice(0, 4) : [];
   const isSyncing = Boolean(stats?.isSyncing);
   
-  const topTokens = tokensData?.slice(0, 4) ?? [
-    { symbol: 'LITHO', name: 'Lithosphere', type: 'native' },
-    { symbol: 'wLITHO', name: 'Wrapped Lithosphere', type: 'LEP100' },
-    { symbol: 'LAX', name: 'Lithosphere Algo', type: 'LEP100' },
-    { symbol: 'AGII', name: 'Lithosphere AGII', type: 'LEP100' },
-  ];
+  const topTokens = Array.isArray(tokensData) ? tokensData : [];
 
   const summaryStats: Array<{ label: string; value: string; subtitle?: string }> = [
     {
@@ -495,8 +495,13 @@ function HomeContent({ initialStats, initialValidators }: HomeProps) {
               </div>
 
               <div className="space-y-3">
+                {!tokensLoading && topTokens.length === 0 && (
+                  <div className="rounded-2xl border border-white/10 bg-black/25 p-4 text-sm text-white/60">
+                    {tokensError ? 'Assets are temporarily unavailable.' : 'No assets indexed yet.'}
+                  </div>
+                )}
                 {tokensLoading && !tokensData
-                  ? Array.from({ length: 4 }).map((_, i) => (
+                  ? Array.from({ length: 6 }).map((_, i) => (
                       <div
                         key={i}
                         className="rounded-2xl border border-white/10 bg-black/25 p-4 animate-pulse"
@@ -508,9 +513,9 @@ function HomeContent({ initialStats, initialValidators }: HomeProps) {
                         <div className="h-4 rounded bg-white/10 w-1/2" />
                       </div>
                     ))
-                  : topTokens.map((token: any) => (
+                  : topTokens.map((token) => (
                       <div
-                        key={token.symbol}
+                        key={token.contractAddress ?? token.symbol}
                         className="rounded-2xl border border-white/10 bg-black/25 p-4"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-1">
@@ -521,12 +526,19 @@ function HomeContent({ initialStats, initialValidators }: HomeProps) {
                             Holders {token.holders != null ? formatNumber(token.holders) : '—'}
                           </div>
                         </div>
-                        <div className="mt-2 text-sm text-white/65">
-                          Supply: <span className="text-white">
-                            {token.totalSupply && token.decimals != null
-                              ? formatSupply(token.totalSupply, token.decimals)
-                              : '—'}
+                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm text-white/65">
+                          <span>
+                            Supply: <span className="text-white">
+                              {token.totalSupply && token.decimals != null
+                                ? formatSupply(token.totalSupply, token.decimals)
+                                : '—'}
+                            </span>
                           </span>
+                          {TOP_ASSET_TAGS[token.rankReason] && (
+                            <span className="whitespace-nowrap rounded-full border border-white/15 px-2 py-0.5 text-[11px] text-white/60">
+                              {TOP_ASSET_TAGS[token.rankReason]}
+                            </span>
+                          )}
                         </div>
                       </div>
                     ))}

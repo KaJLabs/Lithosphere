@@ -2,7 +2,7 @@ export interface LithoMarketPrice {
   price: string | null;
   currency: string;
   source: 'Ignite DEX' | 'Magma DEX' | null;
-  kind: 'last trade' | 'launch price' | 'reference' | null;
+  kind: 'last trade' | 'market price' | 'reference' | null;
   changePercent24h: number | null;
   updatedAt: string | null;
   tradeUrl: string;
@@ -39,14 +39,16 @@ export async function fetchLithoMarketPrice(): Promise<LithoMarketPrice> {
         };
       }
     }
-  } catch { /* Try Ignite's launch-phase quote. */ }
+  } catch { /* Try Ignite's market quote. */ }
 
   try {
     const market = await json('https://api.ignite.trade/v1/markets/info?symbol=LITHO%2FUSDT');
     const price = positiveDecimal(market.markPrice);
+    // Ignite's LITHO/USDT mark price moves with the market; it is not a fixed launch price.
     if (market.symbol === 'LITHO/USDT' && market.baseToken === 'LITHO' && price) return {
-      price, currency: 'USDT', source: 'Ignite DEX', kind: 'launch price',
-      changePercent24h: null, updatedAt: new Date().toISOString(), tradeUrl: 'https://ignite.trade',
+      price, currency: 'USDT', source: 'Ignite DEX', kind: 'market price',
+      changePercent24h: typeof market.change24h === 'number' && Number.isFinite(market.change24h) ? market.change24h : null,
+      updatedAt: new Date().toISOString(), tradeUrl: 'https://ignite.trade',
     };
   } catch { /* Try Magma's public ticker. */ }
 

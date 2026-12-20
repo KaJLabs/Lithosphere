@@ -12,15 +12,15 @@ describe('LITHO DEX prices', () => {
     expect(await fetchLithoMarketPrice()).toMatchObject({ price: '0.123456789012345678', currency: 'USDT', source: 'Ignite DEX', kind: 'last trade' });
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
-  it('uses the validated Ignite launch price before any Magma fallback', async () => {
+  it('uses the validated Ignite market price and its 24h change before any Magma fallback', async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(response([])).mockResolvedValueOnce(response({
-      symbol: 'LITHO/USDT', baseToken: 'LITHO', markPrice: 8.7, volume24h: 0,
+      symbol: 'LITHO/USDT', baseToken: 'LITHO', markPrice: 8.7, change24h: 1.217423053927624, volume24h: 0,
     }));
     vi.stubGlobal('fetch', fetcher);
-    expect(await fetchLithoMarketPrice()).toMatchObject({ price: '8.7', currency: 'USDT', source: 'Ignite DEX', kind: 'launch price', changePercent24h: null });
+    expect(await fetchLithoMarketPrice()).toMatchObject({ price: '8.7', currency: 'USDT', source: 'Ignite DEX', kind: 'market price', changePercent24h: 1.217423053927624 });
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
-  it('rejects an unrelated pair or invalid launch price', async () => {
+  it('rejects an unrelated pair or invalid Ignite price', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(response([])).mockResolvedValueOnce(response({ symbol: 'BTC/USDT', baseToken: 'BTC', markPrice: 8.7 })).mockRejectedValue(new Error('offline')));
     expect(await fetchLithoMarketPrice()).toMatchObject({ price: null });
   });
