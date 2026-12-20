@@ -3281,7 +3281,7 @@ export function explorerRouter(): Router {
         loadCachedShared(`bonded-stake:${RPC_URL}`, 15_000, () => query<{ total: string }>(
           'SELECT COALESCE(SUM(tokens::numeric), 0)::text AS total FROM validators WHERE status = 3 AND jailed = FALSE'
         )).catch(() => null),
-        loadCachedShared(`recent-tps:${RPC_URL}`, 15_000, () => query<{ tps: string }>(
+        loadCachedShared(`recent-tps:${RPC_URL}`, 5_000, () => query<{ tps: string }>(
           "SELECT (COALESCE(SUM(num_txs), 0)::numeric / 60)::text AS tps FROM blocks WHERE block_time > NOW() - INTERVAL '60 seconds'"
         )).catch(() => null),
       ]);
